@@ -341,3 +341,15 @@ Formato de cada entrada: número, data, o que aconteceu, a prova (commit, PR, is
 - Prova: leitura do código em 27/11/2026. `gh api repos/heliocostadev/sigepas/branches/main/protection` mostrou a
   verificação "CI aprovado" e zero aprovações obrigatórias. `gh release view v1.0.0` mostrou a publicação às 00h13 de
   27/11/2026 (horário de Brasília) no commit `d7c1eef`.
+
+## R-0023 · 04/12/2026 · RFC versão 2.0 publicado em docs/rfc
+
+- O que mudou: o RFC passou a morar em `docs/rfc/README.md`, com as sete capturas das telas em
+  `docs/rfc/capturas-de-tela/`. A versão 1.0, de 14/08/2026, propunha um redesenho em cinco fases e não chegou a ser
+  entregue. A versão 2.0 segue o modelo de RFC do playbook e descreve o sistema publicado na v1.0.0.
+- O texto foi revisado com o autor entre 03/12 e 04/12/2026, seção por seção. Os parágrafos escritos por ele na seção
+  1.1 foram mantidos, com as correções que ele aprovou.
+- Prova: as regras, os requisitos e os fluxos alternativos foram conferidos no código da `main`. O benchmark usou as
+  páginas públicas dos fornecedores, consultadas em 03/12/2026. As capturas foram feitas no site em 03/12/2026, com a
+  conta de gestor e os dados fictícios, sem gravar nada. A montagem da Wiki foi feita numa cópia local, e a página
+  `rfc` saiu sem conflito de nome.
