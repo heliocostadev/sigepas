@@ -354,7 +354,30 @@ Formato de cada entrada: número, data, o que aconteceu, a prova (commit, PR, is
   conta de gestor e os dados fictícios, sem gravar nada. A montagem da Wiki foi feita numa cópia local, e a página
   `rfc` saiu sem conflito de nome.
 
-## R-0024 · 04/12/2026 · Versão corrigida da `cross-spawn` no lockfile
+## R-0024 · 04/12/2026 · CI curto no PR só de documentação
+
+- Problema: os PRs 59 e 60, só de texto, esperaram o CI inteiro, com testes, imagens Docker, Terraform e SonarQube
+  Cloud. A proteção da `main` e da `dev` exige a verificação "CI aprovado", que junta os jobs do `ci.yml`.
+- Decisão: o novo job "o que o PR muda" compara o merge de teste do PR com a branch de destino. Se todos os arquivos
+  estiverem em `docs/` ou terminarem em `.md`, os jobs pesados são pulados. O "CI aprovado" continua rodando e passa,
+  porque etapa pulada não reprova. O `paths-ignore` no gatilho foi descartado, porque deixaria a verificação
+  obrigatória pendente e travaria o merge.
+- Na dúvida, o CI roda inteiro. Isso vale para o push na `main` e na `dev` e para o PR sem arquivo alterado. Vale
+  também quando o `git` falha e quando um arquivo de código é movido para `docs/`. Se a classificação falhar, o "CI
+  aprovado" reprova.
+- Prova: o passo de classificação foi lido direto do `ci.yml` e rodado num repositório de teste, com um merge de teste
+  para cada caso. Deram "só documentação" os casos de `docs/`, de `.md` na raiz, de nome com acento e de imagem em
+  `docs/`. Rodaram tudo os casos de código, de documentação com código e de código movido para `docs/`. Também
+  rodaram tudo o PR vazio, o arquivo em `.github/`, o push, o PR sem merge de teste e 3.000 arquivos de código. Sem
+  `--no-renames`, o código movido para `docs/` passaria como documentação. `gh api` mostrou, em 04/12/2026, que "CI
+  aprovado" é a única verificação obrigatória da `main` e da `dev`. Nenhum teste lê arquivo `.md`: os nomes
+  `.html.md` dos testes do estágio são só chaves que apontam para arquivos `.js`.
+- Revisão: o `verificador` e o `revisor-de-seguranca` conferiram a mudança em contexto novo, sem achar risco alto ou
+  médio. Por indicação do revisor, cada nome de arquivo sai no log com "- " na frente, para não virar comando do
+  runner. Só o código 1 do `grep` pula os jobs, e um erro do `grep` roda tudo. A execução real no GitHub só acontece
+  depois do merge, no primeiro PR só de documentação.
+
+## R-0025 · 04/12/2026 · Versão corrigida da `cross-spawn` no lockfile
 
 - Em 04/12/2026, o job "falhas conhecidas nas dependências (npm audit)" do workflow `seguranca.yml` reprovou nos PRs
   59 e 60, que só mudavam documentação. Exemplo:
