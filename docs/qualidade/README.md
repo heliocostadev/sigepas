@@ -4,6 +4,7 @@
 
 | Workflow | Etapa | Falha quando |
 |---|---|---|
+| `ci.yml` | O que o PR muda | O job não consegue rodar, por exemplo no checkout. Essa etapa decide se o PR muda só documentação (veja a seção abaixo) |
 | `ci.yml` | Tipos, lint e testes com cobertura | Erro de tipo, regra do ESLint, teste falhando ou cobertura abaixo do piso |
 | `ci.yml` | Padrão das mensagens de commit (só em PR) | Commit fora de `tipo(escopo): descrição` (`scripts/conferir-mensagens-de-commit.mjs`) |
 | `ci.yml` | SonarQube Cloud, novo nome do SonarCloud (ligado em 23/11/2026, plano gratuito) | Portão de qualidade "Sonar way" reprovado |
@@ -12,6 +13,23 @@
 | `seguranca.yml` | Revisão de dependências (só em PR) | Dependência nova com falha conhecida moderada ou maior, ou licença GPL ou AGPL |
 | `seguranca.yml` | npm audit | Falha conhecida moderada ou maior em dependência de produção |
 | `codeql.yml` | CodeQL | Falha de segurança no código TypeScript |
+
+## PR só de documentação
+
+Desde 04/12/2026, o CI pula os testes, as imagens Docker, o Terraform e o SonarQube Cloud quando o PR muda só
+documentação. Conta como documentação todo arquivo da pasta `docs/` e todo arquivo terminado em `.md`, em qualquer
+pasta. Nesse caso, rodam só a classificação, o padrão das mensagens de commit e o "CI aprovado".
+
+- **Como o CI decide:** o job "o que o PR muda" compara o merge de teste do PR com a branch de destino. Se um único
+  arquivo estiver fora da regra, o CI roda inteiro.
+- **Por que o filtro fica dentro do workflow:** com `paths-ignore` no gatilho, o workflow nem começa. Então a
+  verificação obrigatória "CI aprovado" fica pendente, e o merge trava. Com o filtro dentro, o "CI aprovado" sempre
+  roda e passa, porque etapa pulada não reprova.
+- **Na dúvida, roda tudo:** o CI roda inteiro no push para a `main` e para a `dev`. Também roda inteiro em PR sem
+  arquivo alterado e quando o `git` falha. Um arquivo de código movido para `docs/` conta como apagado e obriga a
+  rodar tudo.
+- **O que continua igual:** os workflows `seguranca.yml` e `codeql.yml` rodam em todo PR, como antes. Eles não são
+  verificação obrigatória e não travam o merge.
 
 O Dependabot (`.github/dependabot.yml`) abre PR semanal para a `dev` com atualizações do npm e das GitHub Actions.
 
@@ -23,6 +41,8 @@ script próprio durante a instalação (regra S6505 do SonarQube Cloud). O Prism
 - **`dev`, desde 23/11/2026:** o merge exige a verificação "CI aprovado", e a regra vale também para o
   administrador. Push forçado e exclusão da branch estão bloqueados. A branch não precisa estar atualizada com a `dev`
   para o merge.
+- **`main`:** o merge exige PR e a verificação "CI aprovado", sem revisão obrigatória. A conferência foi feita em
+  04/12/2026 pela API do GitHub. Nas duas branches, "CI aprovado" é a única verificação obrigatória.
 
 ## SonarQube Cloud
 
@@ -38,9 +58,9 @@ release.
 ## Para ligar o que ainda está desligado
 
 - **Wiki:** crie a primeira página pelo site. Crie também a variável `WIKI_HABILITADA=true`.
-- **Proteção da `main`:** marque como obrigatória a verificação "CI aprovado". Na `main` e na `dev`, avalie marcar
-  também as verificações de segurança, que ficam em workflows separados: "segredos no histórico (gitleaks)" e
-  "análise de segurança do código" (CodeQL).
+- **Verificações de segurança na proteção:** na `main` e na `dev`, avalie marcar também como obrigatórias as
+  verificações de segurança. Elas ficam em workflows separados: "segredos no histórico (gitleaks)" e "análise de
+  segurança do código" (CodeQL). Os dois workflows rodam em todo PR, inclusive no PR só de documentação.
 - **Rótulos:** crie no repositório os rótulos `defeito` e `melhoria`, usados pelos modelos de issue.
 
 ## Observabilidade
