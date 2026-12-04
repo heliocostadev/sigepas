@@ -5,8 +5,9 @@
 // O resultado é sempre o mesmo para as mesmas datas (sem sorteio), para o teste poder conferir números exatos.
 //
 // Volume por dia: 30 pedidos em dia útil, 8 no sábado e 4 no domingo, para a demonstração ter a fila cheia.
+// O arquivo inteiro precisa caber no corpo que a API aceita (100 KB). O teste csv-ficticio-cabe-na-api.test.ts confere.
 //
-// Uso: node scripts/gerar-csv-ficticio.mjs 2026-12-04 2026-12-20 > docs/exemplos/olostech-ficticio.csv
+// Uso: node scripts/gerar-csv-ficticio.mjs 2026-12-04 2026-12-16 > docs/exemplos/olostech-ficticio.csv
 
 const CABECALHO = [
   'Data compromisso', 'Cidade', 'Hora', 'Local destino', 'Tipo veículo', 'Restrições', 'Objetivo', 'Bairro paciente',
@@ -73,6 +74,6 @@ export function gerarLinhas(inicio, fim, pedidosPorDiaDaSemana = PEDIDOS_POR_DIA
 }
 
 if (import.meta.url === `file://${process.argv[1]?.replace(/\\/g, '/')}` || process.argv[1]?.endsWith('gerar-csv-ficticio.mjs')) {
-  const [inicio = '2026-12-04', fim = '2026-12-20'] = process.argv.slice(2);
+  const [inicio = '2026-12-04', fim = '2026-12-16'] = process.argv.slice(2);
   process.stdout.write(`${gerarLinhas(inicio, fim).map((linha) => linha.map(campo).join(',')).join('\n')}\n`);
 }
