@@ -10,8 +10,54 @@ permissions:
   contents: read
 
 jobs:
+  # Decide se o PR muda só documentação: arquivos da pasta docs/ ou terminados em .md. Nesse caso, os testes, as
+  # imagens Docker, o Terraform e o SonarQube Cloud são pulados, e o "CI aprovado" passa sem esperar por eles.
+  # O filtro fica aqui, e não em paths-ignore no gatilho. Com paths-ignore, o workflow não roda. Então a verificação
+  # obrigatória "CI aprovado" fica pendente para sempre, e o merge trava.
+  # Na dúvida, roda tudo: push para a main ou a dev, lista vazia, falha do git ou qualquer arquivo fora da regra.
+  mudancas:
+    name: o que o PR muda
+    runs-on: ubuntu-latest
+    outputs:
+      so-documentacao: ${{ steps.classificar.outputs.so-documentacao }}
+    steps:
+      # No PR, o checkout traz o merge de teste que o GitHub cria. O primeiro pai desse merge é a branch de destino.
+      # Comparar os dois mostra exatamente o que o PR muda, mesmo que a branch de destino tenha andado depois.
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        if: github.event_name == 'pull_request'
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+
+      # --no-renames: um arquivo de código movido para docs/ aparece como apagado e criado, e o apagado obriga a
+      # rodar tudo. core.quotePath=false: nomes com acento saem como estão, sem aspas, e o filtro reconhece docs/.
+      # O grep lê a lista por <<<, sem pipe. Assim, o resultado não muda se alguém ligar o pipefail neste passo.
+      # O grep devolve 0 quando acha arquivo fora da regra, 1 quando não acha e 2 quando falha. Só o 1 pula os jobs.
+      # Cada nome sai no log com "- " na frente: um nome começado por "::" não vira comando do runner.
+      - name: Classificar os arquivos alterados
+        id: classificar
+        env:
+          EVENTO: ${{ github.event_name }}
+        run: |
+          so_documentacao=false
+          if [ "$EVENTO" = pull_request ] && git rev-parse --verify --quiet HEAD^2 > /dev/null; then
+            if arquivos=$(git -c core.quotePath=false diff --no-renames --name-only HEAD^1 HEAD); then
+              echo "Arquivos alterados pelo PR:"
+              sed 's/^/- /' <<< "$arquivos"
+              resultado_do_grep=0
+              grep -qvE '^docs/|\.md$' <<< "$arquivos" || resultado_do_grep=$?
+              if [ -n "$arquivos" ] && [ "$resultado_do_grep" -eq 1 ]; then
+                so_documentacao=true
+              fi
+            fi
+          fi
+          echo "Só documentação: $so_documentacao"
+          echo "so-documentacao=$so_documentacao" >> "$GITHUB_OUTPUT"
+
   verificar:
     name: tipos, lint e testes
+    needs: mudancas
+    if: needs.mudancas.outputs.so-documentacao != 'true'
     runs-on: ubuntu-latest
     # PostgreSQL de verdade para os testes de integração do back-end. O banco só existe durante esta execução e aceita
     # conexão sem senha (trust): assim, nenhuma senha fica escrita no código (regra S6698 do SonarQube Cloud).
@@ -84,6 +130,8 @@ jobs:
 
   imagens-docker:
     name: imagens Docker da API e das telas
+    needs: mudancas
+    if: needs.mudancas.outputs.so-documentacao != 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -117,6 +165,8 @@ jobs:
 
   infraestrutura:
     name: Terraform, scripts e Compose de produção
+    needs: mudancas
+    if: needs.mudancas.outputs.so-documentacao != 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -166,11 +216,14 @@ jobs:
 
   sonarcloud:
     name: SonarCloud
-    needs: verificar
+    needs: [mudancas, verificar]
     # Liga com o segredo SONAR_TOKEN e a variável SONAR_HABILITADO=true (Settings > Secrets and variables > Actions).
     # O plano gratuito do SonarQube Cloud só analisa a main e os PRs: no push para a dev, a análise falha com "not
     # allowed to access data from non main branches". Como toda mudança chega à dev por PR, a análise do PR cobre a dev.
-    if: vars.SONAR_HABILITADO == 'true' && (github.event_name == 'pull_request' || github.ref == 'refs/heads/main')
+    # Num PR só de documentação, o job verificar é pulado e, sem a cobertura, não há o que analisar.
+    if: >-
+      vars.SONAR_HABILITADO == 'true' && needs.mudancas.outputs.so-documentacao != 'true' &&
+      (github.event_name == 'pull_request' || github.ref == 'refs/heads/main')
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -200,10 +253,11 @@ jobs:
 
   ci-aprovado:
     # Verificação única usada na proteção das branches (ideia do Cauê Fernandes, github.com/CaueFer/alagou):
-    # só passa se nenhuma etapa falhou. Etapa pulada (Sonar desligado, mensagens fora de PR) não reprova.
+    # só passa se nenhuma etapa falhou. Etapa pulada (Sonar desligado, mensagens fora de PR, PR só de documentação)
+    # não reprova. Se a classificação do PR falhar, as etapas seguintes são puladas, mas o "CI aprovado" reprova.
     name: CI aprovado
     if: always()
-    needs: [verificar, imagens-docker, infraestrutura, mensagens-de-commit, sonarcloud]
+    needs: [mudancas, verificar, imagens-docker, infraestrutura, mensagens-de-commit, sonarcloud]
     runs-on: ubuntu-latest
     steps:
       - name: Conferir o resultado de cada etapa

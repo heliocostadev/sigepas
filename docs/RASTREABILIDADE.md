@@ -353,3 +353,49 @@ Formato de cada entrada: número, data, o que aconteceu, a prova (commit, PR, is
   páginas públicas dos fornecedores, consultadas em 03/12/2026. As capturas foram feitas no site em 03/12/2026, com a
   conta de gestor e os dados fictícios, sem gravar nada. A montagem da Wiki foi feita numa cópia local, e a página
   `rfc` saiu sem conflito de nome.
+
+## R-0024 · 04/12/2026 · CI curto no PR só de documentação
+
+- Problema: os PRs 59 e 60, só de texto, esperaram o CI inteiro, com testes, imagens Docker, Terraform e SonarQube
+  Cloud. A proteção da `main` e da `dev` exige a verificação "CI aprovado", que junta os jobs do `ci.yml`.
+- Decisão: o novo job "o que o PR muda" compara o merge de teste do PR com a branch de destino. Se todos os arquivos
+  estiverem em `docs/` ou terminarem em `.md`, os jobs pesados são pulados. O "CI aprovado" continua rodando e passa,
+  porque etapa pulada não reprova. O `paths-ignore` no gatilho foi descartado, porque deixaria a verificação
+  obrigatória pendente e travaria o merge.
+- Na dúvida, o CI roda inteiro. Isso vale para o push na `main` e na `dev` e para o PR sem arquivo alterado. Vale
+  também quando o `git` falha e quando um arquivo de código é movido para `docs/`. Se a classificação falhar, o "CI
+  aprovado" reprova.
+- Prova: o passo de classificação foi lido direto do `ci.yml` e rodado num repositório de teste, com um merge de teste
+  para cada caso. Deram "só documentação" os casos de `docs/`, de `.md` na raiz, de nome com acento e de imagem em
+  `docs/`. Rodaram tudo os casos de código, de documentação com código e de código movido para `docs/`. Também
+  rodaram tudo o PR vazio, o arquivo em `.github/`, o push, o PR sem merge de teste e 3.000 arquivos de código. Sem
+  `--no-renames`, o código movido para `docs/` passaria como documentação. `gh api` mostrou, em 04/12/2026, que "CI
+  aprovado" é a única verificação obrigatória da `main` e da `dev`. Nenhum teste lê arquivo `.md`: os nomes
+  `.html.md` dos testes do estágio são só chaves que apontam para arquivos `.js`.
+- Revisão: o `verificador` e o `revisor-de-seguranca` conferiram a mudança em contexto novo, sem achar risco alto ou
+  médio. Por indicação do revisor, cada nome de arquivo sai no log com "- " na frente, para não virar comando do
+  runner. Só o código 1 do `grep` pula os jobs, e um erro do `grep` roda tudo. A execução real no GitHub só acontece
+  depois do merge, no primeiro PR só de documentação.
+
+## R-0025 · 04/12/2026 · Versão corrigida da `cross-spawn` no lockfile
+
+- Em 04/12/2026, o job "falhas conhecidas nas dependências (npm audit)" do workflow `seguranca.yml` reprovou nos PRs
+  59 e 60, que só mudavam documentação. Exemplo:
+  [execução 47343039764](https://github.com/heliocostadev/sigepas/actions/runs/47343039764). A última execução
+  agendada aprovada foi a de 30/11/2026. A causa são dois alertas publicados em 30/11 e 03/12/2026, no horário de
+  Brasília, para a biblioteca `cross-spawn` até a versão 7.0.6 (GHSA-ghv9-86vm-4v8m, crítico, e GHSA-m6qr-m48x-3xhh,
+  alto), corrigidos na 7.1.0. Segundo os próprios alertas, as duas falhas atingem só o Windows.
+- Origem: a `cross-spawn` entra pela linha de comando do Prisma (`prisma` → `@prisma/dev` → `foreground-child` →
+  `cross-spawn`) e pelo ESLint. A `prisma` é dependência par opcional da `@prisma/client`. Por isso o lockfile a marca
+  como "devOptional", e o `npm audit --omit=dev` a conta. A imagem da API instala com `--omit=dev --omit=optional` e
+  não leva a biblioteca. A imagem de migração leva, porque roda a linha de comando do Prisma, mas as duas imagens são
+  Linux. A exposição ficou na máquina de desenvolvimento com Windows, ao rodar o ESLint e a linha de comando do Prisma.
+- Decisão: as duas dependências aceitam `^7.0.6`, então não foi preciso `overrides`. O comando
+  `npm update cross-spawn --package-lock-only` levou a entrada do lockfile para a 7.1.2, a mais recente da linha 7,
+  publicada pelo mesmo mantenedor da 7.0.6. No `package-lock.json`, só a entrada da `cross-spawn` mudou. Como não há
+  exceção de versão, nada foi acrescentado às ressalvas de `docs/seguranca/README.md`.
+- Prova: antes da mudança, `npm audit --omit=dev --audit-level=moderate` reprovou localmente com o mesmo alerta do CI.
+  Depois dela, `npm audit --omit=dev` e `npm audit` completo passaram sem falha, e `npm ls cross-spawn` mostrou a 7.1.2
+  nos dois caminhos. `npm ci --ignore-scripts` seguido de `npm run verificar` passou: 96 testes na raiz, 79 no
+  back-end e 234 no front-end. Os 38 testes do back-end que usam banco ficaram pulados na máquina local e rodam no CI.
+  O build das imagens fica com o job `imagens-docker` do PR.
