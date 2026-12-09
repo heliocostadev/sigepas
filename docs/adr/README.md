@@ -24,6 +24,7 @@ Uma decisão por arquivo, no modelo [`0000-modelo.md`](0000-modelo.md). ADR não
 | [0018](0018-terceiro-fluxo-e-a-confirmacao-do-paciente.md) | O terceiro fluxo é a confirmação do paciente, e a remoção interna fica fora da entrega | Proposta em 27/11/2026, aguarda revisão |
 | [0019](0019-toda-a-logistica-e-de-quem-trabalha-no-setor.md) | Toda a logística é de quem trabalha no setor, e só o gestor altera cadastros e configurações | Proposta em 27/11/2026, aguarda revisão |
 | [0020](0020-o-que-as-adrs-aceitas-previam-e-ainda-nao-esta-no-ar.md) | O que as ADRs aceitas previam e ainda não está no ar | Proposta em 27/11/2026, aguarda revisão |
+| [0021](0021-data-hora-e-status-do-arquivo-seguem-a-spec-001.md) | Data, hora e status do arquivo do OLOSTECH seguem a spec 001 e a revisão dos colegas, e não a versão 18 | Proposta em 09/12/2026, aguarda revisão |
 
 As ADRs de 0001 a 0012 registram decisões tomadas em 08/11/2026, exceto a 0005, decidida em 16/11/2026
 depois de uma prova de conceito. A IA propôs a redação de todas, e essa redação aguarda revisão.
