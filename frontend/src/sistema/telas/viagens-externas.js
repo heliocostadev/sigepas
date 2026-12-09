@@ -1068,6 +1068,8 @@
     const cor = dmCorAvatar(dmNomeExib(p));
 
     let selos = '';
+    // O status que veio do OLOSTECH não foi reconhecido: o pedido fica na fila, marcado (spec 001, issues 6 e 9).
+    if (p.statusAConferir) selos += '<span class="dm-selo ctb" title="O status do OLOSTECH não foi reconhecido. Confira no OLOSTECH.">status a conferir</span> ';
     if (semAcomp) selos += '<span class="dm-selo risco">⚠️ ' + dmEsc(semAcomp.label) + '</span> ';
     if (ctb) selos += '<span class="dm-selo ctb">' + dmEsc(ctb.icone + ' ' + ctb.label) + '</span>';
 
@@ -1607,7 +1609,7 @@
     let menor = '';
     sel.forEach(function (p) {
       const h = dmHora(p);
-      if (h === '--:--') return;
+      if (h === DM_SEM_HORA) return;
       if (!menor || menor > h) menor = h; // string HH:MM ordena como texto
     });
     return menor;
@@ -2023,13 +2025,12 @@
     return '';
   }
 
-  // '--:--' (hora vazia) tem de ordenar por ÚLTIMO, não por primeiro: '-' vem antes de
-  // '0' na tabela de caracteres, então comparar o texto cru jogaria quem não tem horário
-  // para a frente da fila e mudaria o destino do roteiro. Mesma escolha do '99:99' que a
+  // O pedido sem hora tem de ordenar por ÚLTIMO, não por primeiro: comparar o texto cru
+  // poderia jogar quem não tem horário para a frente da fila e mudar o destino do roteiro. Mesma escolha do '99:99' que a
   // horaMinCidade da Aba 2 faz.
   function dmHoraOrd(p) {
     const h = dmHora(p);
-    return (h === '--:--') ? '99:99' : h;
+    return (h === DM_SEM_HORA) ? '99:99' : h;
   }
 
   // Reconstrói a lista a partir dos ids do retrato, na ordem do horário.
@@ -2803,7 +2804,9 @@
 
   // ---- utilitários locais (prefixo dm para não colidir com as outras abas) ----
   function dmQtd(p) { return parseInt(p.quantidade, 10) || 1; }
-  function dmHora(p) { return (p.hora || '--:--').toString().trim(); }
+  // Pedido sem hora aparece como "sem hora", nunca como 00:00 (spec 001, história 4, e issue 8).
+  const DM_SEM_HORA = 'sem hora';
+  function dmHora(p) { return (p.hora || DM_SEM_HORA).toString().trim(); }
   function dmVazio() { return '<span class="dm-nada">—</span>'; }
 
   // Três respostas que o operador precisa antes de montar qualquer carro:

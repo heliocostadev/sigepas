@@ -96,6 +96,8 @@
             toast('Viagens processadas' + (corr > 0 ? ' — ' + corr + ' local(is) padronizados automaticamente' : '') + sufixoCancel + '!', 'ok');
           }
           if (res && res.avisoHeader) toast(res.avisoHeader, 'aviso');
+          avisarLinhasRecusadas(res && res.linhasRecusadas);
+          avisarStatusDesconhecidos(res && res.statusDesconhecidos);
           // Coordenadas das cidades novas do dia, para a ordem de Montar Carros (29/09/2026).
           // Em segundo plano e em silêncio: a importação já terminou, e se o Google falhar a
           // cidade só fica no fim da lista até a próxima importação.
@@ -121,9 +123,31 @@
     if (corr > 0) chips.push(chipImpHTML(corr, corr === 1 ? 'local padronizado' : 'locais padronizados', ''));
     if (cancel > 0) chips.push(chipImpHTML(cancel, cancel === 1 ? 'pedido cancelado' : 'pedidos cancelados', ''));
     if (pend > 0) chips.push(chipImpHTML(pend, pend === 1 ? 'local novo para revisar' : 'locais novos para revisar', 'atencao'));
+    var recusadas = (res.linhasRecusadas || []).length;
+    if (recusadas > 0) chips.push(chipImpHTML(recusadas, recusadas === 1 ? 'linha fora da fila' : 'linhas fora da fila', 'atencao'));
+    var aConferir = (res.statusDesconhecidos || []).reduce(function (soma, s) { return soma + (Number(s.ocorrencias) || 0); }, 0);
+    if (aConferir > 0) chips.push(chipImpHTML(aConferir, aConferir === 1 ? 'pedido com status a conferir' : 'pedidos com status a conferir', 'atencao'));
 
     document.getElementById('impResumoChips').innerHTML = chips.join('');
     document.getElementById('impResumo').classList.remove('ds-oculto');
+  }
+
+  // Spec 001 e issue 5: a linha recusada não entra na fila, e o aviso diz o número dela no Excel e o motivo.
+  var MAXIMO_DE_LINHAS_NO_AVISO = 10;
+  function avisarLinhasRecusadas(linhas) {
+    if (!Array.isArray(linhas) || linhas.length === 0) return;
+    var motivos = linhas.slice(0, MAXIMO_DE_LINHAS_NO_AVISO).map(function (l) {
+      return 'Linha ' + (Number(l.linha) || 0) + ': ' + escaparHtmlLocais(l.motivo) + '.';
+    }).join(' ');
+    var resto = linhas.length > MAXIMO_DE_LINHAS_NO_AVISO ? ' E mais ' + (linhas.length - MAXIMO_DE_LINHAS_NO_AVISO) + ' linhas.' : '';
+    toast(motivos + resto + (linhas.length === 1 ? ' Essa linha não entrou na fila.' : ' Essas linhas não entraram na fila.'), 'aviso');
+  }
+
+  // Issues 6 e 9: o status que o sistema não reconhece não vira cancelamento. O pedido entra marcado, e o operador confere.
+  function avisarStatusDesconhecidos(lista) {
+    if (!Array.isArray(lista) || lista.length === 0) return;
+    var nomes = lista.map(function (s) { return escaparHtmlLocais(s.status) + ' (' + (Number(s.ocorrencias) || 0) + ')'; }).join(', ');
+    toast('Status que o sistema não reconhece: ' + nomes + '. Esses pedidos estão na fila com a marca "status a conferir". Confira no OLOSTECH.', 'aviso');
   }
 
   function chipImpHTML(num, texto, variante) {

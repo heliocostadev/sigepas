@@ -23,6 +23,8 @@ function completarComZeroAEsquerda(valor: string | number): string {
 }
 
 // _normalizarHora: "10" vira "10:00", "9h30" vira "09:30", "930" vira "09:30", vazio vira "00:00".
+// A importação usa esta função só para a chave do pedido, para a chave continuar igual à do Apps Script. A hora gravada
+// no pedido vem de interpretarHora, que não troca o vazio por meia-noite (issue 8).
 export function normalizarHora(valor: unknown): string {
   let hora = typeof valor === 'string' ? valor.trim() : valor === null || valor === undefined ? '' : String(valor).trim();
   if (!hora) return '00:00';
@@ -37,20 +39,54 @@ export function normalizarHora(valor: unknown): string {
   return hora;
 }
 
+// Hora gravada no pedido, vinda do arquivo do OLOSTECH. Aceita "9", "09", "930", "1000", "9:30", "10h" e "10h30".
+// Vazio ou qualquer outro texto, como "10h30h" ou "10:30:59", devolve "", e a tela mostra o pedido sem hora. Uma hora
+// vazia não vira meia-noite (issue 8), e um texto a mais não vira hora válida (issue 5). A mesma regra foi corrigida
+// antes em src/dominio/datas.ts, a partir da revisão dos colegas no PR 1.
+const HORA_COM_SEPARADOR = /^(\d{1,2})[:hH](\d{2})?$/;
+const HORA_SO_COM_ALGARISMOS = /^\d{1,4}$/;
+const ALGARISMOS_DOS_MINUTOS = 2;
+
+function horaNoFormatoDoSistema(horas: number, minutos: number): string {
+  if (horas > 23 || minutos > 59) return '';
+  return `${completarComZeroAEsquerda(horas)}:${completarComZeroAEsquerda(minutos)}`;
+}
+
+export function interpretarHora(valor: unknown): string {
+  const texto = typeof valor === 'string' ? valor.trim() : valor === null || valor === undefined ? '' : String(valor).trim();
+  const comSeparador = HORA_COM_SEPARADOR.exec(texto);
+  if (comSeparador) {
+    // "10h" é hora. "9:" não é.
+    if (comSeparador[2] === undefined && texto.includes(':')) return '';
+    return horaNoFormatoDoSistema(Number(comSeparador[1]), Number(comSeparador[2] ?? 0));
+  }
+  if (!HORA_SO_COM_ALGARISMOS.test(texto)) return '';
+  if (texto.length <= ALGARISMOS_DOS_MINUTOS) return horaNoFormatoDoSistema(Number(texto), 0);
+  const corte = texto.length - ALGARISMOS_DOS_MINUTOS;
+  return horaNoFormatoDoSistema(Number(texto.slice(0, corte)), Number(texto.slice(corte)));
+}
+
 const MESES: Record<string, number> = {
   jan: 1, fev: 2, mar: 3, abr: 4, mai: 5, jun: 6, jul: 7, ago: 8, set: 9, out: 10, nov: 11, dez: 12,
 };
 
+// Depois da data numérica, o arquivo pode trazer a hora: "27/11/2026 08:00" ou "27/11/2026 08:00:00".
+// A hora precisa ser válida: de 0 a 23 horas e de 0 a 59 minutos e segundos.
+const HORA_DEPOIS_DA_DATA = String.raw`(?: (?:[01]?\d|2[0-3]):[0-5]\d(?::[0-5]\d)?)?`;
+const DATA_ISO_NO_ARQUIVO = new RegExp(String.raw`^(\d{4})-(\d{1,2})-(\d{1,2})${HORA_DEPOIS_DA_DATA}$`);
+const DATA_BRASILEIRA_NO_ARQUIVO = new RegExp(String.raw`^(\d{1,2})/(\d{1,2})/(\d{4})${HORA_DEPOIS_DA_DATA}$`);
+
 // Data do arquivo do OLOSTECH para AAAA-MM-DD. Aceita "27 de nov. de 2026", "2026-11-27" e "27/11/2026 08:00".
-// Devolve "" quando não reconhece o formato.
+// Devolve "" quando não reconhece o formato. O texto inteiro precisa casar com o formato: "12/09/2026/lixo" e
+// "2026-09-12-99" não são datas (issue 5).
 export function dataParaISO(valor: unknown): string {
   const texto = normalizarTexto(valor).toLowerCase().replace(/\./g, '');
   let dia: number;
   let mes: number;
   let ano: number;
   const porExtenso = /^(\d{1,2}) de ([a-zç]{3})[a-zç]* de (\d{4})$/.exec(texto);
-  const iso = /^(\d{4})-(\d{1,2})-(\d{1,2})/.exec(texto);
-  const brasileira = /^(\d{1,2})\/(\d{1,2})\/(\d{4})/.exec(texto);
+  const iso = DATA_ISO_NO_ARQUIVO.exec(texto);
+  const brasileira = DATA_BRASILEIRA_NO_ARQUIVO.exec(texto);
   if (porExtenso) {
     dia = Number(porExtenso[1]);
     mes = MESES[porExtenso[2] ?? ''] ?? 0;
@@ -104,6 +140,32 @@ export function ehDemandaInterna(pedido: { cidade: string; matricula: string; no
   const ehDeServidor = ehMarcadorNulo(pedido.matricula) && ehMarcadorNulo(pedido.nomePaciente);
   if (!ehDeServidor) return false;
   return !servidorPedeMotorista(pedido.tipoVeiculo);
+}
+
+// Situação do pedido no OLOSTECH, lida da coluna de status. A mesma regra foi corrigida antes em
+// src/dominio/statusPedido.ts, a partir da revisão dos colegas no PR 2:
+// - só é ativo o que está na lista de ativos;
+// - é cancelado quando tem a palavra de cancelamento sem negação antes ("NÃO CANCELADO" não é cancelamento, issue 6);
+// - depois da palavra, só se aceita quem cancelou, em uma palavra ("CANCELADO PELO POSTO"). "Cancelamento negado" e
+//   "Cancelamento em análise" dizem que o pedido continua valendo (issue 9);
+// - o resto fica desconhecido. O pedido entra como não cancelado, e a importação avisa para conferir no OLOSTECH.
+export type SituacaoNaOrigem = 'ativo' | 'cancelado' | 'desconhecido';
+
+const STATUS_DE_PEDIDO_ATIVO = new Set(['ATIVO', 'ATIVA', 'AGENDADO', 'AGENDADA', 'EM ABERTO']);
+const PALAVRA_DE_CANCELAMENTO = /^CANCELA(DO|DA|MENTO)S?$/;
+const PALAVRAS_QUE_NEGAM = new Set(['NAO', 'SEM']);
+const PALAVRAS_QUE_INTRODUZEM_QUEM_CANCELOU = new Set(['PELO', 'PELA']);
+
+export function interpretarStatusDaOrigem(valor: unknown): SituacaoNaOrigem {
+  const texto = normalizarTexto(valor);
+  if (STATUS_DE_PEDIDO_ATIVO.has(texto)) return 'ativo';
+  const palavras = texto.split(' ');
+  const posicao = palavras.findIndex((palavra) => PALAVRA_DE_CANCELAMENTO.test(palavra));
+  if (posicao === -1) return 'desconhecido';
+  if (palavras.slice(0, posicao).some((palavra) => PALAVRAS_QUE_NEGAM.has(palavra))) return 'desconhecido';
+  const complemento = palavras.slice(posicao + 1);
+  const soQuemCancelou = complemento.length === 2 && PALAVRAS_QUE_INTRODUZEM_QUEM_CANCELOU.has(complemento[0] ?? '');
+  return complemento.length === 0 || soQuemCancelou ? 'cancelado' : 'desconhecido';
 }
 
 // _hashTexto: djb2 de 32 bits, em 8 dígitos hexadecimais. Identifica, não protege.
@@ -211,7 +273,8 @@ export function lerCsv(conteudo: string, separador: string): string[][] {
     linha.push(campo);
     linhas.push(linha);
   }
-  return linhas.filter((l) => l.some((c) => c.trim() !== ''));
+  // As linhas em branco ficam na lista, para quem lê saber o número de cada linha como no Excel.
+  return linhas;
 }
 
 // O separador é o que mais aparece entre vírgula e ponto e vírgula, como no sistema atual.

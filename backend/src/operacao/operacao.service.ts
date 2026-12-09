@@ -7,6 +7,7 @@ import {
   DATA_ISO,
   ehDemandaInterna,
   ehMarcadorNulo,
+  interpretarHora,
   isoParaBR,
   normalizarHora,
   normalizarTexto,
@@ -176,6 +177,8 @@ export class OperacaoService {
           canceladoPor: p.canceladoNaOrigem ? 'posto' : (cancelamento?.quem ?? ''),
           motivoCancelamento: cancelamento?.motivo ?? '',
           canceladoNaFila: !!cancelamento,
+          // Status do OLOSTECH que o sistema não reconheceu: a fila mostra "status a conferir" (spec 001, história 4).
+          statusAConferir: p.statusAConferir,
           chaveDemanda: p.chave,
           hora: p.hora,
           cidade: p.cidade,
@@ -280,7 +283,8 @@ export class OperacaoService {
           objetivo: p.objetivo,
           local: p.local,
           observacao: p.observacao,
-          hora: normalizarHora(p.hora),
+          // Passageiro sem hora continua sem hora no carro. Não vira meia-noite (issue 8).
+          hora: interpretarHora(p.hora),
           cidade: p.cidade,
           tipoSolicitado: p.tipoSolicitado,
           statusConfirmacao: p.statusConfirmacao || 'Pendente',

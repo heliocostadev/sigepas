@@ -73,6 +73,8 @@ model Pedido {
   trechoAcompanhante     String   @default("") @map("trecho_acompanhante")
   telefonesAcompanhante  String[] @default([]) @map("telefones_acompanhante")
   canceladoNaOrigem      Boolean  @default(false) @map("cancelado_na_origem")
+  // O status do OLOSTECH não foi reconhecido: o pedido fica na fila com a marca "status a conferir" (spec 001, ADR 0021).
+  statusAConferir        Boolean  @default(false) @map("status_a_conferir")
   digitadoAMao           Boolean  @default(false) @map("digitado_a_mao")
   enderecoEmbarque       String   @default("") @map("endereco_embarque")
   ordemNaImportacao      Int      @default(0) @map("ordem_na_importacao")
