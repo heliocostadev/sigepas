@@ -1,4 +1,5 @@
 // Fluxo 1, de ponta a ponta na API: do arquivo do OLOSTECH à fila do dia (spec 001, cenários de aceite).
+import { chaveDoPedido } from './regras/regras-do-setor';
 import { criarAplicacaoComBanco, csvFicticioDeTeste, ENDERECO_DO_BANCO_DE_TESTE, type AplicacaoComBanco } from './teste/aplicacao-com-banco';
 
 const DIA = '2026-12-01';
@@ -136,5 +137,99 @@ describe.skipIf(!ENDERECO_DO_BANCO_DE_TESTE)('fluxo 1: do arquivo do OLOSTECH à
   it('recusa argumentos que não vêm em lista', async () => {
     const request = (await import('supertest')).default;
     await request(c.aplicacao.getHttpServer()).post('/operacao/dados-do-dia').set('Cookie', c.operador).send({ argumentos: 'x' }).expect(400);
+  });
+
+  // Issues 5, 6, 8 e 9, apontadas pelos colegas na revisão dos PRs 1 a 3, e os casos-limite da spec 001, agora na
+  // importação da API.
+  it('data ou hora fora do padrão recusam a linha com motivo, hora vazia fica sem hora e status estranho fica a conferir', async () => {
+    const OUTRO_DIA = '2026-12-03';
+    const cabecalho = csvFicticioDeTeste().split(/\r?\n/)[0] ?? '';
+    const linha = (data: string, hora: string, nome: string, status: string) =>
+      [data, 'CURITIBA', hora, 'CLINICA DE DEMONSTRACAO', 'Automóvel', '', 'Exame', 'CENTRO', 'RUA FICTICIA 9', '1',
+        'Sozinho', '', nome, 'Completo (Ida e Volta)', '01/01/1960', 'Adulto', 'RUA FICTICIA 9', '9', '(00) 0000-0009',
+        '', '', '', '', '', '', '', status].join(',');
+    // O número de cada linha conta o cabeçalho, como no Excel.
+    const csv = [
+      cabecalho, // linha 1
+      // Linha só com vírgulas, que o Excel pode deixar no arquivo: não é pedido, mas conta na numeração das linhas.
+      ','.repeat(26), // linha 2
+      linha('03/12/2026', '', 'PEDIDO SEM HORA FICTICIO', 'Ativo'), // linha 3
+      linha('03/12/2026/lixo', '09:00', 'DATA COM LIXO FICTICIO', 'Ativo'), // linha 4
+      linha('03/12/2026', '10:00', 'CANCELAMENTO NEGADO FICTICIO', 'Cancelamento negado'), // linha 5
+      linha('03/12/2026', '11:00', 'NAO CANCELADO FICTICIO', 'NÃO CANCELADO'), // linha 6
+      linha('03/12/2026', '12:00', 'CANCELADO FICTICIO', 'CANCELADO PELO POSTO'), // linha 7
+      linha('03/12/2026', '10h30h', 'HORA COM LIXO FICTICIO', 'Ativo'), // linha 8
+      linha('03/12/2026', '13:00', 'STATUS EM BRANCO FICTICIO', ''), // linha 9
+      linha('03/12/2026', '14:00', 'CANCELADO COM PONTO FICTICIO', 'Cancelado.'), // linha 10
+      linha('03/12/2026', '15:00', 'SUSPENSO MINUSCULO FICTICIO', 'suspenso'), // linha 11
+      linha('03/12/2026', '16:00', 'SUSPENSO MAIUSCULO FICTICIO', 'SUSPENSO'), // linha 12
+      linha('03/12/2026', '', 'OUTRO SEM HORA FICTICIO', 'Ativo'), // linha 13
+    ].join('\n');
+
+    const { body } = await c.chamar('/importacao/importar-arquivo', [csv]).expect(200);
+    expect(body.totalLinhas).toBe(9);
+    expect(body.canceladas).toBe(1);
+    expect(body.linhasRecusadas).toEqual([
+      { linha: 4, motivo: 'a data do compromisso não foi reconhecida' },
+      { linha: 8, motivo: 'a hora do compromisso não foi reconhecida' },
+    ]);
+    // "suspenso" e "SUSPENSO" são o mesmo status e aparecem uma vez só.
+    expect(body.statusDesconhecidos).toEqual([
+      { status: 'Cancelamento negado', ocorrencias: 1 },
+      { status: 'NÃO CANCELADO', ocorrencias: 1 },
+      { status: 'em branco', ocorrencias: 1 },
+      { status: 'Cancelado.', ocorrencias: 1 },
+      { status: 'suspenso', ocorrencias: 2 },
+    ]);
+
+    const semHora = await c.banco.cliente.pedido.findFirstOrThrow({ where: { nomePaciente: 'PEDIDO SEM HORA FICTICIO' } });
+    expect(semHora.hora).toBe('');
+    // A chave continua a do Apps Script, calculada com 00:00, para não mudar entre uma versão e outra.
+    expect(semHora.chave).toBe(
+      chaveDoPedido({
+        data: OUTRO_DIA, cidade: 'CURITIBA', hora: '00:00', localDestino: 'CLINICA DE DEMONSTRACAO', objetivo: 'Exame',
+        matricula: '', nomePaciente: 'PEDIDO SEM HORA FICTICIO', quantidadePessoas: '1',
+      }),
+    );
+
+    type PedidoNaFila = { nome: string; hora: string; cancelado: boolean; canceladoNaFila: boolean; statusAConferir: boolean; chaveDemanda: string };
+    const filaDoDia = async () => (await c.chamar('/operacao/dados-do-dia', [OUTRO_DIA]).expect(200)).body.pacientes as PedidoNaFila[];
+    const naFila = (fila: PedidoNaFila[], nome: string) => fila.find((p) => p.nome === nome);
+    const fila = await filaDoDia();
+    expect(naFila(fila, 'PEDIDO SEM HORA FICTICIO')).toMatchObject({ hora: '', statusAConferir: false });
+    expect(naFila(fila, 'CANCELADO FICTICIO')).toMatchObject({ cancelado: true, statusAConferir: false });
+    for (const nome of ['CANCELAMENTO NEGADO FICTICIO', 'NAO CANCELADO FICTICIO', 'STATUS EM BRANCO FICTICIO', 'CANCELADO COM PONTO FICTICIO', 'SUSPENSO MINUSCULO FICTICIO']) {
+      expect(naFila(fila, nome)).toMatchObject({ cancelado: false, statusAConferir: true });
+    }
+    expect(naFila(fila, 'DATA COM LIXO FICTICIO')).toBeUndefined();
+    expect(naFila(fila, 'HORA COM LIXO FICTICIO')).toBeUndefined();
+
+    // O motivo de manter a chave: o cancelamento feito na fila de um pedido sem hora continua depois de importar de novo.
+    const outroSemHora = naFila(fila, 'OUTRO SEM HORA FICTICIO');
+    await c.chamar('/operacao/cancelar-pedido', [OUTRO_DIA, outroSemHora?.chaveDemanda, 'Paciente', 'Desistiu da consulta']).expect(200);
+    await c.chamar('/importacao/importar-arquivo', [csv]).expect(200);
+    expect(naFila(await filaDoDia(), 'OUTRO SEM HORA FICTICIO')).toMatchObject({ cancelado: true, canceladoNaFila: true });
+
+    // No carro, o passageiro sem hora continua sem hora.
+    const pacienteSemHora = naFila(fila, 'PEDIDO SEM HORA FICTICIO');
+    const carroComPassageiroSemHora = [{ data: OUTRO_DIA, alocacoes: [{ placa: 'TST9Z01', horaEmbarque: '05:00', destino: 'CURITIBA', passageiros: [{ ...pacienteSemHora, quantidade: 1 }] }] }];
+    await c.chamar('/operacao/montar-carros', carroComPassageiroSemHora).expect(200);
+    const carros = (await c.chamar('/operacao/dados-do-dia', [OUTRO_DIA]).expect(200)).body.veiculosSalvos as { passageiros: { nome: string; hora: string }[] }[];
+    expect(carros[0]?.passageiros.find((p) => p.nome === 'PEDIDO SEM HORA FICTICIO')?.hora).toBe('');
+  });
+
+  // Revisão de segurança de 09/12/2026: com as colunas deslocadas, a coluna do status pode trazer um telefone ou um
+  // nome. A lista de status volta ao navegador curta e com cada texto cortado, para não espalhar dado pessoal.
+  it('a lista de status que o sistema não reconhece tem teto de quantidade e de tamanho', async () => {
+    const cabecalho = csvFicticioDeTeste().split(/\r?\n/)[0] ?? '';
+    const linhas = Array.from({ length: 12 }, (_, i) =>
+      [`04/12/2026`, 'CURITIBA', '08:00', 'CLINICA', 'Automóvel', '', 'Exame', 'CENTRO', 'RUA FICTICIA 1', '1', 'Sozinho',
+        '', `PACIENTE FICTICIO ${i}`, 'Completo (Ida e Volta)', '', '', '', '', '', '', '', '', '', '', '', '',
+        `STATUS ESTRANHO NUMERO ${i} ${'X'.repeat(60)}`].join(','));
+    const { body } = await c.chamar('/importacao/importar-arquivo', [[cabecalho, ...linhas].join('\n')]).expect(200);
+    const lista = body.statusDesconhecidos as { status: string; ocorrencias: number }[];
+    expect(lista.length).toBe(11);
+    expect(lista.slice(0, 10).every((s) => s.status.length <= 41 && s.status.endsWith('…'))).toBe(true);
+    expect(lista[10]).toEqual({ status: 'outros 2 status', ocorrencias: 2 });
   });
 });
