@@ -28,6 +28,10 @@ no ar não usa `src/dominio/`. Por isso, as correções e a spec não chegaram a
 Na exportação real de 15/09/2026, com 380 linhas, nenhuma hora veio vazia e só apareceram os status "Ativo" e
 "Cancelado". A medição está na spec 001 e nos comentários das issues. As correções são preventivas.
 
+O status do pedido vem de uma lista fechada do próprio OLOSTECH: só "Ativo" ou "Cancelado". O arquivo não traz outra
+palavra nem a célula vazia (informação do autor, que trabalha no setor, em 10/12/2026). Por isso, o status
+desconhecido só aparece se o formato do arquivo mudar ou se uma coluna vier deslocada.
+
 A hora entra na chave do pedido ([ADR 0010](0010-chave-natural-do-pedido.md)). O cancelamento feito na fila fica
 guardado pela chave. Se a chave de um pedido mudar, o cancelamento dele se perde na importação seguinte.
 
@@ -66,7 +70,8 @@ As regras da API seguem a spec 001 e as correções da revisão dos colegas, mes
   motivos de rejeição são só dois: data e hora não reconhecidas.
 - Para ler os números do Excel, `lerCsv` deixou de descartar as linhas em branco. A importação pula essas linhas.
 - Só "não" e "sem" negam o cancelamento, como em `src/dominio/`. "NUNCA CANCELADO" continua virando cancelamento. O
-  colega apontou esse ponto na issue 6.
+  colega apontou esse ponto na issue 6. Como o OLOSTECH só manda "Ativo" ou "Cancelado", nenhuma negação chega ao
+  arquivo, e a lista não precisa crescer.
 - O pedido digitado à mão continua com a regra antiga da hora (vazio vira 00:00). A tela de inclusão exige a hora.
 - Um pedido aceito antes e recusado agora sai da fila na importação seguinte, como o pedido que some do arquivo. Isso
   vale, por exemplo, para a hora "10:30:00" e para a data "2026-11-27T08:00:00". O cancelamento feito na fila para
