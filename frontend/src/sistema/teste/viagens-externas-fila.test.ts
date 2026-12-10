@@ -72,7 +72,20 @@ describe('Viagens Externas: fila do dia, filtros e busca', () => {
     expect(linhaDe('P12').querySelector('.dm-av')?.textContent).toBe('TE');
     expect(textosDe('#dmCorpo .dm-banda-turno')).toContain('Noite');
     expect(textosDe('#dmCorpo .dm-banda-turno')).toContain('Tarde');
-    expect(textosDe('#dmCorpo .dm-hora-chip')).toContain('--:--');
+    // Spec 001, história 4, cenário 2 (issue 8): o pedido sem hora aparece como "sem hora", nunca como 00:00.
+    expect(textosDe('#dmCorpo .dm-hora-chip')).toContain('sem hora');
+  });
+
+  // Spec 001, história 4, cenário 4 (issues 6 e 9): o status que o sistema não reconhece fica visível na fila.
+  it('mostra "status a conferir" no pedido cujo status o sistema não reconhece', async () => {
+    const dados = dia();
+    const pacientes = dados.pacientes as { id: string; statusAConferir?: boolean; nome?: string }[];
+    const paciente = pacientes.find((p) => p.id === 'P8');
+    if (!paciente) throw new Error('Paciente P8 não está nos dados de teste.');
+    paciente.statusAConferir = true;
+    await abrirDia(dados);
+    expect(linhaDe('P8').textContent).toContain('status a conferir');
+    expect(linhaDe('P4').textContent).not.toContain('status a conferir');
   });
 
   it('enquanto o dia carrega, avisa e trava o botão de adicionar paciente', async () => {

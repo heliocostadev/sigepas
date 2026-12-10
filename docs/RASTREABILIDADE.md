@@ -399,3 +399,20 @@ Formato de cada entrada: número, data, o que aconteceu, a prova (commit, PR, is
   nos dois caminhos. `npm ci --ignore-scripts` seguido de `npm run verificar` passou: 96 testes na raiz, 79 no
   back-end e 234 no front-end. Os 38 testes do back-end que usam banco ficaram pulados na máquina local e rodam no CI.
   O build das imagens fica com o job `imagens-docker` do PR.
+
+## R-0026 · 09/12/2026 · Correções das issues 5, 6, 8 e 9 nas regras da API
+
+- Achado: as correções das issues 5, 6, 8 e 9, apontadas pelos colegas na revisão dos PRs 1 a 3, estavam só em
+  `src/dominio/`. O sistema no ar usa `backend/src/regras/regras-do-setor.ts`, que mantinha o comportamento da
+  versão 18 do SIGEPAS em Apps Script. O achado veio da conferência do código para o estudo da prova de autoria.
+- Decisões de 09/12/2026 ([ADR 0021](adr/0021-data-hora-e-status-do-arquivo-seguem-a-spec-001.md)): a
+  versão 18 pode divergir nos três pontos, e vale a medição do arquivo real de 15/09/2026. A chave do pedido não
+  muda. A correção segue a spec 001: status desconhecido marcado na fila, linha recusada com motivo e "sem hora".
+- A primeira versão da correção avisava o status desconhecido só na importação. O `verificador` mostrou que ela
+  contrariava a spec 001 e deixava "Cancelado." entrar como ativo sem marca. O `revisor-de-seguranca` pediu teto
+  na lista de status que volta ao navegador. As duas revisões entraram antes do commit.
+- Testes: os casos das quatro issues entraram nas regras, na importação com banco, na fila e no resumo da tela
+  Importar CSV. Antes da correção, cada teste novo falhou pelo motivo esperado. O teste com banco confere também que o
+  cancelamento feito na fila de um pedido sem hora continua depois de importar de novo.
+- Prova: depois da correção, `npm run verificar` passou. Com um PostgreSQL local, os 172 testes do back-end passaram,
+  com 96,1% das linhas cobertas. O front-end passou com 237 testes.

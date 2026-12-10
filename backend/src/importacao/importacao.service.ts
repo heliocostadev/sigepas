@@ -6,6 +6,8 @@ import {
   chaveDoPedido,
   dataParaISO,
   escolherSeparador,
+  interpretarHora,
+  interpretarStatusDaOrigem,
   lerCsv,
   normalizarHora,
   normalizarTexto,
@@ -37,6 +39,42 @@ export interface ResultadoDaImportacao {
   canceladas: number;
   pendencias: { cidade: string; local: string; ocorrencias: number }[];
   avisoHeader: string;
+  // Cada linha que ficou fora da fila, com o motivo (spec 001). O número conta o cabeçalho como linha 1, como no Excel.
+  linhasRecusadas: { linha: number; motivo: string }[];
+  // Status do OLOSTECH que o sistema não reconhece. Esses pedidos entram na fila com a marca "status a conferir"
+  // (issues 6 e 9).
+  statusDesconhecidos: { status: string; ocorrencias: number }[];
+}
+
+const MOTIVO_DATA_NAO_RECONHECIDA = 'a data do compromisso não foi reconhecida';
+const MOTIVO_HORA_NAO_RECONHECIDA = 'a hora do compromisso não foi reconhecida';
+
+// Revisão de segurança de 09/12/2026: o texto da coluna de status volta ao navegador. Com as colunas deslocadas, ele
+// pode trazer um telefone ou um nome. Por isso, a lista tem no máximo 10 status, e cada um é cortado em 40 caracteres.
+const MAXIMO_DE_STATUS_NO_RESULTADO = 10;
+const TAMANHO_MAXIMO_DO_STATUS = 40;
+
+// A contagem agrupa o mesmo status escrito de jeitos diferentes ("suspenso" e "SUSPENSO") e guarda o primeiro texto visto.
+function resumirStatusDesconhecidos(
+  contagem: Map<string, { status: string; ocorrencias: number }>,
+): { status: string; ocorrencias: number }[] {
+  const lista = [...contagem.values()].map(({ status, ocorrencias }) => ({
+    status: status.length > TAMANHO_MAXIMO_DO_STATUS ? `${status.slice(0, TAMANHO_MAXIMO_DO_STATUS)}…` : status,
+    ocorrencias,
+  }));
+  if (lista.length <= MAXIMO_DE_STATUS_NO_RESULTADO) return lista;
+  const resto = lista.slice(MAXIMO_DE_STATUS_NO_RESULTADO);
+  const ocorrenciasDoResto = resto.reduce((soma, item) => soma + item.ocorrencias, 0);
+  return [...lista.slice(0, MAXIMO_DE_STATUS_NO_RESULTADO), { status: `outros ${resto.length} status`, ocorrencias: ocorrenciasDoResto }];
+}
+
+function temAlgumValor(linha: string[]): boolean {
+  return linha.some((celula) => celula.trim() !== '');
+}
+
+// O Excel numera as linhas a partir de 1. A posição na lista começa em 0.
+function numeroDaLinhaNoExcel(posicaoNaLista: number): number {
+  return posicaoNaLista + 1;
 }
 
 interface Padronizacao {
@@ -68,12 +106,18 @@ export class ImportacaoService {
     if (typeof conteudo !== 'string' || conteudo.trim() === '') {
       throw new BadRequestException('O arquivo CSV parece estar vazio ou inválido.');
     }
+    // As linhas em branco continuam na lista só para a numeração bater com a do Excel. Elas não viram pedido.
     const linhas = lerCsv(conteudo, escolherSeparador(conteudo));
-    if (linhas.length < 2) throw new BadRequestException('O arquivo CSV parece estar vazio ou inválido.');
-    if (linhas.length - 1 > MAXIMO_DE_LINHAS) {
+    const posicaoDoCabecalho = linhas.findIndex(temAlgumValor);
+    const linhasDeDados = linhas.slice(posicaoDoCabecalho + 1);
+    const quantidadeDeLinhasComDados = linhasDeDados.filter(temAlgumValor).length;
+    if (posicaoDoCabecalho === -1 || quantidadeDeLinhasComDados === 0) {
+      throw new BadRequestException('O arquivo CSV parece estar vazio ou inválido.');
+    }
+    if (quantidadeDeLinhasComDados > MAXIMO_DE_LINHAS) {
       throw new BadRequestException(`O arquivo tem mais de ${MAXIMO_DE_LINHAS} linhas. Exporte um período menor.`);
     }
-    const cabecalho = linhas[0] ?? [];
+    const cabecalho = linhas[posicaoDoCabecalho] ?? [];
     const cabecalhoNoPadrao =
       normalizarTexto(cabecalho[COLUNA.cidade]).includes('CIDADE') && normalizarTexto(cabecalho[COLUNA.local]).includes('LOCAL');
     // A coluna do status é procurada pelo cabeçalho, porque a posição dela pode mudar (_idxStatusPedido).
@@ -85,12 +129,33 @@ export class ImportacaoService {
     const pendencias = new Map<string, { cidade: string; local: string; ocorrencias: number }>();
     let corrigidas = 0;
     let canceladas = 0;
+    const linhasRecusadas: { linha: number; motivo: string }[] = [];
+    const statusDesconhecidos = new Map<string, { status: string; ocorrencias: number }>();
 
-    linhas.slice(1).forEach((linha, posicao) => {
+    linhasDeDados.forEach((linha, posicao) => {
+      if (!temAlgumValor(linha)) return;
+      const numeroDaLinha = numeroDaLinhaNoExcel(posicaoDoCabecalho + 1 + posicao);
       const data = dataParaISO(campo(linha, COLUNA.data));
-      if (!data) return;
-      const cancelado = colunaDoStatus >= 0 && normalizarTexto(linha[colunaDoStatus]).includes('CANCELADO');
+      if (!data) {
+        linhasRecusadas.push({ linha: numeroDaLinha, motivo: MOTIVO_DATA_NAO_RECONHECIDA });
+        return;
+      }
+      // Hora vazia entra como "sem hora". Hora escrita fora dos formatos conhecidos recusa a linha (spec 001, issue 5).
+      const horaNoArquivo = campo(linha, COLUNA.hora);
+      const hora = interpretarHora(horaNoArquivo);
+      if (horaNoArquivo && !hora) {
+        linhasRecusadas.push({ linha: numeroDaLinha, motivo: MOTIVO_HORA_NAO_RECONHECIDA });
+        return;
+      }
+      const situacao = colunaDoStatus >= 0 ? interpretarStatusDaOrigem(linha[colunaDoStatus]) : 'ativo';
+      const cancelado = situacao === 'cancelado';
       if (cancelado) canceladas += 1;
+      if (situacao === 'desconhecido') {
+        const status = campo(linha, colunaDoStatus) || 'em branco';
+        const grupo = statusDesconhecidos.get(normalizarTexto(status)) ?? { status, ocorrencias: 0 };
+        grupo.ocorrencias += 1;
+        statusDesconhecidos.set(normalizarTexto(status), grupo);
+      }
       const cidadeOriginal = campo(linha, COLUNA.cidade);
       const localOriginal = campo(linha, COLUNA.local);
       let cidade = cidadeOriginal;
@@ -109,10 +174,12 @@ export class ImportacaoService {
         }
       }
       const quantidadeNoArquivo = Number.parseInt(campo(linha, COLUNA.quantidade), 10);
+      // A chave usa a hora do jeito do Apps Script, em que vazio vira 00:00. Assim, a chave não muda entre uma versão e
+      // outra, e o cancelamento feito na fila continua ligado ao pedido.
       const compromisso = {
         data,
         cidade: cidadeOriginal,
-        hora: normalizarHora(campo(linha, COLUNA.hora)),
+        hora: normalizarHora(horaNoArquivo),
         localDestino: localOriginal,
         objetivo: campo(linha, COLUNA.objetivo),
         matricula: campo(linha, COLUNA.matricula),
@@ -129,7 +196,7 @@ export class ImportacaoService {
         cidadeOriginal,
         localOriginal,
         cidade,
-        hora: compromisso.hora,
+        hora,
         localDestino,
         tipoVeiculo: campo(linha, COLUNA.tipoVeiculo),
         restricoes: campo(linha, COLUNA.restricoes),
@@ -155,6 +222,7 @@ export class ImportacaoService {
           campo(linha, COLUNA.telefoneAcomp3),
         ),
         canceladoNaOrigem: cancelado,
+        statusAConferir: situacao === 'desconhecido',
         ordemNaImportacao: posicao,
       });
     });
@@ -179,6 +247,8 @@ export class ImportacaoService {
       canceladas,
       pendencias: [...pendencias.values()],
       avisoHeader: cabecalhoNoPadrao ? '' : 'Cabeçalho do CSV fora do padrão: a padronização de locais foi pulada.',
+      linhasRecusadas,
+      statusDesconhecidos: resumirStatusDesconhecidos(statusDesconhecidos),
     };
   }
 

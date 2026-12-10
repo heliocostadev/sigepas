@@ -95,6 +95,35 @@ describe('Importar CSV', () => {
     expect(texto('#toastArea')).toContain('Viagens importadas (12 cancelado(s) pela UBSF).');
   });
 
+  // Spec 001 e issues 5, 6 e 9: a linha recusada aparece com o motivo, e o status que o sistema não reconhece aparece
+  // para o operador conferir.
+  it('avisa as linhas recusadas com o motivo e os status que o sistema não reconhece', async () => {
+    apiFalsa('/api/importacao/importar-arquivo', {
+      status: 'Sucesso', totalLinhas: 4, corrigidas: 0, canceladas: 1, pendencias: [],
+      linhasRecusadas: [
+        { linha: 3, motivo: 'a data do compromisso não foi reconhecida' },
+        { linha: 8, motivo: 'a hora do compromisso não foi reconhecida' },
+      ],
+      statusDesconhecidos: [{ status: 'Cancelamento negado', ocorrencias: 2 }, { status: '<b>SUSPENSO</b>', ocorrencias: 1 }],
+    });
+    await escolherArquivo();
+    tela.importarCSV();
+    await esperar(80);
+    const resumo = texto('#impResumoChips');
+    expect(resumo).toContain('2linhas fora da fila');
+    expect(resumo).toContain('3pedidos com status a conferir');
+    expect(texto('#toastArea')).toContain(
+      'Linha 3: a data do compromisso não foi reconhecida. Linha 8: a hora do compromisso não foi reconhecida. Essas linhas não entraram na fila.',
+    );
+    expect(texto('#toastArea')).toContain('Status que o sistema não reconhece: Cancelamento negado (2), <b>SUSPENSO</b> (1).');
+    expect(texto('#toastArea')).toContain('Esses pedidos estão na fila com a marca "status a conferir". Confira no OLOSTECH.');
+    // O status e o motivo entram como texto, nunca como HTML.
+    expect(document.querySelector('#toastArea b')).toBeNull();
+    tela.mostrarResumoImportacao({ totalLinhas: 1, linhasRecusadas: [{ linha: 5, motivo: 'x' }], statusDesconhecidos: [{ status: 'X', ocorrencias: 1 }] });
+    expect(texto('#impResumoChips')).toContain('1linha fora da fila');
+    expect(texto('#impResumoChips')).toContain('1pedido com status a conferir');
+  });
+
   it('importação sem pendências avisa o sucesso; erro da API aparece na tela', async () => {
     apiFalsa('/api/importacao/importar-arquivo', { status: 'Sucesso', totalLinhas: 1, corrigidas: 0, canceladas: 0, pendencias: [] });
     await escolherArquivo();
